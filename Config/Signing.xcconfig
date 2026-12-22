@@ -1,0 +1,9 @@
+// Who signs the app. You don't need to edit this file: pick your team in Xcode
+// (target Earside > Signing & Capabilities) and the bundle id becomes unique to you.
+
+EARSIDE_BUNDLE_ID = app.earside.vocab.$(DEVELOPMENT_TEAM:default=dev)
+PRODUCT_BUNDLE_IDENTIFIER = $(EARSIDE_BUNDLE_ID)
+
+// Optional: Config/Local.xcconfig (not in git) can set DEVELOPMENT_TEAM and EARSIDE_BUNDLE_ID,
+// so your own signing details never end up in a commit.
+#include? "Local.xcconfig"

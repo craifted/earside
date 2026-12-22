@@ -5,9 +5,11 @@
 <h1 align="center">Earside · 耳边词</h1>
 
 <p align="center">
-  <b>Put your headphones on. Learn the words you actually ran into.</b><br>
+  <b>AI finds the words worth learning. Your headphones teach them to you.</b><br>
   An iPhone app for Chinese speakers who want better English but never sit down to study it.
 </p>
+
+<p align="center"><b>English</b> · <a href="README.zh-CN.md">简体中文</a></p>
 
 <p align="center">
   <img alt="iOS 17 or later" src="https://img.shields.io/badge/iOS-17%2B-2E5D4A">
@@ -27,15 +29,29 @@ don't know, then reads them to you when your headphones connect:
 
 > **lethargic** → *L, E, T, H, A, R, G, I, C* → 昏睡的，无生气的 → *"I felt sleepy in the lethargic air of Sunday afternoon."*
 
-**中文简介：** 把 PDF、文章或 YouTube 链接交给耳边词，它会挑出你可能不认识的单词和表达。戴上耳机，它就按“单词 → 拼写 → 中文意思 → 例句”读给你听，不用专门抽时间背单词。
+## ✨ AI that knows your level
+
+<p align="center">
+  <img src="docs/images/ai-service.png" width="30%" alt="Choosing an AI service: Claude, ChatGPT, DeepSeek, Qwen or another">
+  <img src="docs/images/ai-quiz.png" width="30%" alt="Level test asking what the word rugged means in a sentence">
+  <img src="docs/images/ai-result.png" width="30%" alt="Level test result: CET-6+, about 6,400 words">
+</p>
+
+- **Find your level.** A 20-question quiz gets harder or easier as you answer, then the AI estimates how many words you know and what to work on.
+- **Pick the right words.** The AI reads your text and chooses words and expressions for your level, not just rare ones.
+- **Get the meaning that fits.** You see what a word means *in that sentence*, not a list of every possible meaning.
+- **Use the AI you like.** Connect **Claude, ChatGPT, DeepSeek, Qwen** or any OpenAI-compatible service, such as Kimi or Zhipu GLM, with your own API key.
+
+[Set up AI in three steps](#2-turn-on-ai). No key? Everything else works without one, using the built-in dictionary.
+
+<sub>The quiz screens show sample content. AI support is new and still being tested with the real services. If one doesn't work for you, please [open an issue](https://github.com/craifted/earside/issues).</sub>
 
 ## Why you might like it
 
 - **Your own material.** The words come from what you read and watch, not from a preset list.
 - **No study time needed.** It plays by itself on your commute, for 10, 20 or 30 minutes.
-- **Matched to your level.** Choose CET-4, CET-6, IELTS or GRE, and easier words are left out.
-- **Works without an account.** Word picking and 41,000 dictionary entries with examples are built in and run on your phone.
-- **AI if you want it.** Connect Claude, ChatGPT, DeepSeek or Qwen with your own key.
+- **Matched to your level.** Let the AI find it, or choose CET-4, CET-6, IELTS or GRE yourself.
+- **Works offline too.** Without AI, word picking runs on your phone, with 41,000 dictionary entries that have example sentences.
 
 ## Install
 
@@ -76,7 +92,25 @@ Tap **+** in the Library and choose one:
 
 Pick your level, then tap **Find words**.
 
-### 2. Listen
+### 2. Turn on AI
+
+1. **Get an API key** from the service you want to use:
+
+   | Service | Where to create a key |
+   | --- | --- |
+   | Claude | [platform.claude.com](https://platform.claude.com) |
+   | ChatGPT | [platform.openai.com](https://platform.openai.com) |
+   | DeepSeek | [platform.deepseek.com](https://platform.deepseek.com) |
+   | Qwen | [Alibaba Cloud Model Studio](https://bailian.console.aliyun.com) |
+
+2. **Connect it.** In **Settings › AI helper › AI service**, choose the service, paste your key and tap **Save and test connection**. Then pick a model.
+3. **Take the quiz.** Open **Find my level**, answer 20 questions and tap **Use this level**.
+
+From then on, **Add a source** has a **Pick with AI** switch, already on. Turn it off to use the
+built-in dictionary instead. You pay the AI service for what you use, separately from any chat
+subscription you have.
+
+### 3. Listen
 
 Tap **Play now**, or play a single list with the ▶ button. For each word you hear:
 
@@ -87,7 +121,7 @@ Tap **Play now**, or play a single list with the ▶ button. For each word you h
 
 Next time, Earside carries on from where you stopped. Lock-screen and headphone buttons work too.
 
-### 3. Make it start with your headphones
+### 4. Make it start with your headphones
 
 Earside notices your headphones by itself while it's open or was just used. iOS won't wake a closed
 app, so for every other time, set this up once:
@@ -99,7 +133,7 @@ app, so for every other time, set this up once:
 It only starts during your **active hours**. At first these are weekdays, 07:30–09:00 and 18:00–21:00.
 Change them in **Settings › Active hours**.
 
-### 4. Focus on the words that matter
+### 5. Focus on the words that matter
 
 - **Star** a word with ☆, even while it's being read, to collect it in **My words**.
 - **I know this one** takes a word out of the rotation. You can also swipe left on it in a list.
@@ -107,7 +141,7 @@ Change them in **Settings › Active hours**.
 - **Settings › Play from** makes auto-play read only My words.
 - **Settings › What to read** switches between words, expressions or both.
 
-### 5. Get a better voice
+### 6. Get a better voice
 
 The voices that come with iOS sound robotic. Better ones are free:
 
@@ -116,16 +150,6 @@ The voices that come with iOS sound robotic. Better ones are free:
 3. Choose them in Earside under **Settings › Voices**.
 
 If sentences are too fast, lower **Sentence speed**.
-
-### 6. Use AI (optional)
-
-In **Settings › AI helper › AI service**, choose Claude, ChatGPT, DeepSeek, Qwen or another
-OpenAI-compatible service, and paste your API key.
-
-- **Find my level** is a 20-question quiz that adapts to your answers and estimates how many words you know.
-- **Pick with AI** chooses words for your level and gives the meaning used in your text.
-
-You pay the AI service for what you use.
 
 ## Privacy
 
@@ -139,6 +163,7 @@ You pay the AI service for what you use.
 | --- | --- |
 | **It doesn't start with my headphones** | Check your active hours, and whether you tapped **Stop for today**. Earside also waits 5 minutes after a session ends. If the app was closed, you need the Shortcuts automation above. |
 | **Wired headphones don't start it** | Shortcuts can't detect them, so they only work while Earside is open. |
+| **AI won't connect** | Check that the key is complete and the account has credit. For Qwen, also choose the right region (China or International). |
 | **A YouTube link fails** | The video needs English subtitles. YouTube sometimes changes how they're delivered, which can break links for a while. Paste the transcript instead. |
 | **The app won't open any more** | With a free Apple ID it expires after 7 days. Press Run in Xcode again. |
 | **A meaning or example looks odd** | The built-in dictionary is large but not perfect. AI picking gives meanings that fit your text. |

@@ -18,6 +18,7 @@ cd EarsideCore && swift test
 | Piece | Where |
 | --- | --- |
 | Word and expression finder, level filter | `EarsideCore/Sources/EarsideCore/Extractor.swift`, `Level.swift` |
+| Matching example sentences to the meaning shown | `SenseMatch.swift` |
 | What gets read, in what order | `SpeechScript.swift`, `SentencePhrasing.swift` |
 | Active hours, auto-play rules, queue order | `Schedule.swift` |
 | YouTube, `.srt` and `.vtt` subtitles | `Subtitles.swift` |
@@ -46,6 +47,14 @@ DEVELOPMENT_TEAM = YOUR_TEAM_ID
 2. Then single words: names, contractions and words at or below the chosen level are skipped, using
    frequency rank and exam word lists.
 3. A source gives at most 120 words and 30 expressions.
+
+## How example sentences are chosen
+
+- The dictionary build leaves out sentences where the word is a name ("Harry had to…" for "harry") and
+  prefers ones whose translation shows the listed meaning.
+- An -ed or -ing form used as an adjective is listed as it is ("harried", not "harry").
+- When the AI gives a meaning from the text, only dictionary sentences that fit it are used. If there
+  are none, the app reads the sentence from the text.
 
 ## AI requests
 

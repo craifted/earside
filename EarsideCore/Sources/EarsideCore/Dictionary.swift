@@ -11,6 +11,13 @@ public struct WordEntry: Equatable, Sendable {
     public let tags: Set<String>
 }
 
+/// An "-ed"/"-ing" form that is an adjective of its own ("harried", "compelling").
+public struct AdjectiveEntry: Equatable, Sendable {
+    public let form: String
+    public let phonetic: String
+    public let zh: String
+}
+
 /// An example sentence from the dictionary (Tatoeba), with a Chinese translation when there is one.
 public struct DictExample: Codable, Equatable, Hashable, Sendable {
     public let en: String
@@ -57,6 +64,8 @@ public final class VocabDictionary {
     private var formStmt: OpaquePointer?
     private var phraseStmt: OpaquePointer?
     private var exampleStmt: OpaquePointer?
+    private var adjectiveStmt: OpaquePointer?
+    private var nameStmt: OpaquePointer?
     private var wordCache: [String: WordEntry?] = [:]
     private var phraseCache: [String: [PhraseEntry]] = [:]
 
@@ -76,6 +85,8 @@ public final class VocabDictionary {
         sqlite3_prepare_v2(db, "SELECT phrase, zh, freq, literal FROM phrases WHERE first = ?", -1, &phraseStmt, nil)
         // Older dictionary files have no examples table; then there are simply no examples.
         sqlite3_prepare_v2(db, "SELECT en, zh FROM examples WHERE term = ? ORDER BY n", -1, &exampleStmt, nil)
+        sqlite3_prepare_v2(db, "SELECT form, phonetic, zh FROM adjectives WHERE form = ?", -1, &adjectiveStmt, nil)
+        sqlite3_prepare_v2(db, "SELECT 1 FROM names WHERE form = ?", -1, &nameStmt, nil)
         guard wordStmt != nil, formStmt != nil, phraseStmt != nil else {
             throw DictionaryError.cannotOpen(path)
         }
@@ -86,6 +97,8 @@ public final class VocabDictionary {
         sqlite3_finalize(formStmt)
         sqlite3_finalize(phraseStmt)
         sqlite3_finalize(exampleStmt)
+        sqlite3_finalize(adjectiveStmt)
+        sqlite3_finalize(nameStmt)
         sqlite3_close(db)
     }
 
@@ -116,6 +129,23 @@ public final class VocabDictionary {
         }
         wordCache[word] = result
         return result
+    }
+
+    /// The adjective an "-ed"/"-ing" form can be, with its own meaning ("harried" 受折磨的).
+    public func adjective(_ form: String) -> AdjectiveEntry? {
+        guard let stmt = adjectiveStmt else { return nil }
+        defer { sqlite3_reset(stmt) }
+        bind(stmt, form)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return AdjectiveEntry(form: form, phonetic: column(stmt, 1) ?? "", zh: column(stmt, 2) ?? "")
+    }
+
+    /// Whether a lower-cased word, when it has a capital, is usually a name ("harry", "mark").
+    public func isUsuallyName(_ word: String) -> Bool {
+        guard let stmt = nameStmt else { return false }
+        defer { sqlite3_reset(stmt) }
+        bind(stmt, word)
+        return sqlite3_step(stmt) == SQLITE_ROW
     }
 
     /// Random headwords whose frequency rank is in `ranks`, for a level test. Leaves out names,

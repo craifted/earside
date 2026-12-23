@@ -542,3 +542,89 @@ final class SentencePhrasingTests: XCTestCase {
         XCTAssertTrue(SentencePhrasing.ssml([Phrase(text: "x", pauseMs: 0)], ratePercent: 5).contains("rate=\"40%\""))
     }
 }
+
+/// The meaning shown and the example sentence must be about the same word.
+final class MeaningMatchTests: XCTestCase {
+    var dict: VocabDictionary!
+    var extractor: VocabExtractor!
+
+    override func setUpWithError() throws {
+        dict = try VocabDictionary(path: ExtractorTests.dbPath)
+        extractor = VocabExtractor(dictionary: dict)
+    }
+
+    func testNamesAreNotExamples() {
+        for (term, name) in [("harry", "Harry "), ("mark", "Mark "), ("sue", "Sue "), ("carol", "Carol "), ("mar", "Mars")] {
+            let examples = dict.examples(for: term)
+            XCTAssertFalse(examples.isEmpty, term)
+            XCTAssertFalse(examples.contains { $0.en.hasPrefix(name) }, "\(term): \(examples.map(\.en))")
+        }
+        XCTAssertTrue(dict.isUsuallyName("harry"))
+        XCTAssertFalse(dict.isUsuallyName("edge"))
+    }
+
+    func testAIKeepsAdjectiveForm() {
+        let text = "The harried waiter was edging along the wall. He acknowledged nobody."
+        let picks = [AIPick(term: "harried", kind: "word", zh: "焦头烂额的", sentence: "The harried waiter was edging along the wall."),
+                     AIPick(term: "edging", kind: "word", zh: "v. 侧身缓慢移动", sentence: "The harried waiter was edging along the wall.")]
+        let items = extractor.items(from: picks, text: text, level: .cet6)
+        XCTAssertEqual(items.map(\.term), ["harried", "edge"])
+        XCTAssertEqual(items[0].spellWords, ["harried"])
+        XCTAssertEqual(items[0].phonetic, "'hærid")
+        for item in items {
+            XCTAssertEqual(item.example, "The harried waiter was edging along the wall.")
+            XCTAssertTrue(item.dictExamples.isEmpty, "none shows this meaning: \(item.dictExamples)")
+        }
+        // The same when the AI gives the base form.
+        let base = extractor.items(from: [AIPick(term: "harry", kind: "word", zh: "adj. 疲于应付的", sentence: "")], text: text, level: .cet6)
+        XCTAssertEqual(base.first?.term, "harried")
+    }
+
+    func testAIPlainVerbStillGetsBaseForm() {
+        let items = extractor.items(from: [AIPick(term: "mitigated", kind: "word", zh: "减轻", sentence: "")],
+                                    text: "The plan mitigated the damage.", level: .cet6)
+        XCTAssertEqual(items.first?.term, "mitigate")
+        XCTAssertFalse(items.first?.dictExamples.isEmpty ?? true, "the meaning agrees with the dictionary's")
+    }
+
+    func testAIExampleSentenceUsesTheWordItself() {
+        let items = extractor.items(from: [AIPick(term: "edge", kind: "word", zh: "边缘", sentence: "misquoted")],
+                                    text: "He acknowledged the crowd. Then he stood at the edge.", level: .cet4)
+        XCTAssertEqual(items.first?.example, "Then he stood at the edge.")
+    }
+
+    func testExamplesFollowTheMeaning() {
+        let border = dict.examples(for: "edge", meaning: "n. 边缘")
+        XCTAssertFalse(border.isEmpty)
+        XCTAssertTrue(border.allSatisfy { $0.zh.contains("边") || $0.zh.contains("缘") })
+        XCTAssertTrue(dict.examples(for: "edge", meaning: "v. 缓慢移动").isEmpty)
+        XCTAssertEqual(dict.examples(for: "edge", meaning: dict.entry(for: "edge")!.zh), dict.examples(for: "edge"))
+    }
+
+    func testDictionaryPathUsesAdjectiveMeaning() {
+        let found = Dictionary(uniqueKeysWithValues: extractor.extract(
+            from: "It was a harrowing experience for the whole family.", options: .init(level: .cet4)).map { ($0.term, $0) })
+        XCTAssertNil(found["harrow"])
+        XCTAssertEqual(found["harrowing"]?.zh, dict.adjective("harrowing")?.zh)
+        XCTAssertEqual(found["harrowing"]?.spellWords, ["harrowing"])
+    }
+
+    func testNameAtSentenceStartIsNotAWord() {
+        let terms = { (t: String) in Set(self.extractor.extract(from: t, options: .init(level: .cet4)).map(\.term)) }
+        XCTAssertFalse(terms("Carol studies very hard. I like Carol.").contains("carol"))
+        XCTAssertFalse(terms("Carol Smith went to school.").contains("carol"))
+        XCTAssertTrue(terms("They sang a carol by the fire.").contains("carol"))
+    }
+
+    func testRepairOfSavedWords() {
+        let text = "I was a harried mother of three."
+        let fixed = extractor.repair(term: "harry", isExpression: false, phonetic: "'hæri", meaning: "焦头烂额的", example: text)
+        XCTAssertEqual(fixed, ItemRepair(term: "harried", phonetic: "'hærid", examples: []))
+        let verb = dict.entry(for: "harry")!
+        let kept = extractor.repair(term: "harry", isExpression: false, phonetic: verb.phonetic, meaning: verb.zh, example: text)
+        XCTAssertEqual(kept.term, "harry", "word and meaning already agree")
+        XCTAssertFalse(kept.examples.contains { $0.en.hasPrefix("Harry") })
+        let phrase = dict.phrases(startingWith: "at").first { $0.phrase == "at stake" }!
+        XCTAssertFalse(extractor.repair(term: "at stake", isExpression: true, phonetic: "", meaning: phrase.zh, example: "").examples.isEmpty)
+    }
+}

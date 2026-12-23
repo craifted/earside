@@ -61,6 +61,7 @@ public final class VocabExtractor {
         var isNounish = true
         /// Used as a noun, pronoun, determiner or number (not a verb or adjective).
         var isNominal = false
+        var isAdjective = false
         /// Punctuation (comma, dash, bracket…) sits between this token and the previous one.
         var afterBreak = false
     }
@@ -97,9 +98,16 @@ public final class VocabExtractor {
         var words: [String: Hit] = [:]
         var expressions: [String: Hit] = [:]
         var position = 0
+        let tokenized = sentences.map(tokenize)
+        var lowerCased = Set<String>(), capitalized = Set<String>()
+        for tokens in tokenized {
+            for (index, token) in tokens.enumerated() {
+                if !token.isCapitalized { lowerCased.insert(token.lower) }
+                else if index > 0 { capitalized.insert(token.lower) }
+            }
+        }
 
-        for sentence in sentences {
-            let tokens = tokenize(sentence)
+        for (sentence, tokens) in zip(sentences, tokenized) {
             guard !tokens.isEmpty else { continue }
             var covered = Set<Int>()
 
@@ -129,19 +137,27 @@ public final class VocabExtractor {
             for (index, token) in tokens.enumerated() where !covered.contains(index) {
                 // Mid-sentence capitals are usually names; all-caps are acronyms.
                 if token.isCapitalized && index > 0 { continue }
+                // "Harry couldn't keep up" is a person, not harry 折磨.
+                if token.isCapitalized, dictionary.isUsuallyName(token.lower), !lowerCased.contains(token.lower),
+                   capitalized.contains(token.lower) || Self.isName(token, in: sentence) { continue }
                 if token.raw.count > 1 && token.raw == token.raw.uppercased() { continue }
                 if token.raw.contains("'") { continue } // don't, we've, you're
                 guard token.lemma.count >= 3, let entry = lookup(token) else { continue }
                 guard !options.level.knows(entry) else { continue }
-                if var hit = words[entry.word] {
+                // "a harried mom": the adjective, not the verb it comes from.
+                let adjective = token.lower != entry.word && Self.isAdjectiveUse(tokens, index)
+                    ? dictionary.adjective(token.lower) : nil
+                let term = adjective?.form ?? entry.word
+                if var hit = words[term] {
                     hit.count += 1
-                    words[entry.word] = hit
+                    words[term] = hit
                 } else {
                     let draft = ExtractedItemDraft(
-                        term: entry.word, isExpression: false, phonetic: entry.phonetic, zh: entry.zh,
+                        term: term, isExpression: false, phonetic: adjective?.phonetic ?? entry.phonetic,
+                        zh: adjective?.zh ?? entry.zh,
                         example: Self.example(sentence, tokens: tokens, from: index, to: index),
-                        spellWords: [entry.word], rank: entry.rank)
-                    words[entry.word] = Hit(item: draft, position: position + index, count: 1)
+                        spellWords: [term], rank: entry.rank)
+                    words[term] = Hit(item: draft, position: position + index, count: 1)
                 }
             }
             position += tokens.count
@@ -168,13 +184,33 @@ public final class VocabExtractor {
             .map { hit in
                 ExtractedItem(term: hit.item.term, isExpression: hit.item.isExpression,
                               phonetic: hit.item.phonetic, zh: hit.item.zh, example: hit.item.example,
-                              dictExamples: dictionary.examples(for: hit.item.term),
+                              dictExamples: dictionary.examples(for: hit.item.term, meaning: hit.item.zh),
                               spellWords: hit.item.spellWords, rank: hit.item.isExpression ? 0 : hit.item.rank,
                               count: hit.count)
             }
     }
 
     // MARK: Words
+
+    private static let beforeAdjective: Set<String> = [
+        "a", "an", "the", "very", "so", "too", "quite", "rather", "more", "most", "really", "extremely",
+        "my", "your", "his", "her", "its", "our", "their", "some", "this", "that", "these", "those"]
+
+    /// Tagged as an adjective, or placed like one ("a harrowing experience"), which the tagger can miss.
+    private static func isAdjectiveUse(_ tokens: [Token], _ i: Int) -> Bool {
+        if i + 1 < tokens.count, !tokens[i + 1].afterBreak, tokens[i + 1].lower == "by" { return false }
+        if tokens[i].isAdjective { return true }
+        guard i > 0, !tokens[i].afterBreak, beforeAdjective.contains(tokens[i - 1].lower) else { return false }
+        return i + 1 == tokens.count || tokens[i + 1].afterBreak || !["of", "to", "the", "a"].contains(tokens[i + 1].lower)
+    }
+
+    private static func isName(_ token: Token, in sentence: String) -> Bool {
+        guard let range = Range(token.range, in: sentence) else { return false }
+        let tagger = NLTagger(tagSchemes: [.nameType])
+        tagger.string = sentence
+        let (tag, _) = tagger.tag(at: range.lowerBound, unit: .word, scheme: .nameType)
+        return tag == .personalName || tag == .placeName || tag == .organizationName
+    }
 
     private func lookup(_ token: Token) -> WordEntry? {
         if let entry = dictionary.entry(for: token.lemma) { return entry }
@@ -329,6 +365,7 @@ public final class VocabExtractor {
                 if let tag {
                     token.isNounish = Self.nounish.contains(tag)
                     token.isNominal = Self.nominal.contains(tag)
+                    token.isAdjective = tag == .adjective
                 }
             }
             return token

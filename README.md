@@ -39,7 +39,7 @@ don't know, then reads them to you when your headphones connect:
 
 - **Find your level.** A 20-question quiz gets harder or easier as you answer, then the AI estimates how many words you know and what to work on.
 - **Pick the right words.** The AI reads your text and chooses words and expressions for your level, not just rare ones.
-- **Get the meaning that fits.** You see what a word means *in that sentence*, not a list of every possible meaning.
+- **Get the meaning that fits.** You see what a word means *in that sentence*, not a list of every possible meaning. The example you hear is chosen to match it.
 - **Use the AI you like.** Connect **Claude, ChatGPT, DeepSeek, Qwen** or any OpenAI-compatible service, such as Kimi or Zhipu GLM, with your own API key.
 
 [Set up AI in three steps](#2-turn-on-ai). No key? Everything else works without one, using the built-in dictionary.

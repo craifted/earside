@@ -75,12 +75,18 @@ actor SourceImporter {
                         .map { "\($0.level.rawValue)|\($0.term)" })
     }
 
-    /// Dictionary example sentences for each term.
-    func examples(for terms: [String]) throws -> [String: [DictExample]] {
-        let dictionary = try openDictionary()
-        var result: [String: [DictExample]] = [:]
-        for term in terms { result[term] = dictionary.examples(for: term) }
-        return result
+    /// Details of a saved word that decide its form and example sentences.
+    struct SavedWord: Sendable {
+        let term: String, isExpression: Bool, phonetic: String, zh: String, example: String
+    }
+
+    /// Today's form, phonetic and example sentences for words saved earlier, in the same order.
+    func repairs(for words: [SavedWord]) throws -> [ItemRepair] {
+        let extractor = try makeExtractor()
+        return words.map {
+            extractor.repair(term: $0.term, isExpression: $0.isExpression, phonetic: $0.phonetic,
+                             meaning: $0.zh, example: $0.example)
+        }
     }
 
     /// Words for the level test, a few from each frequency band.
@@ -203,16 +209,28 @@ enum ExpressionCleanup {
     }
 }
 
-/// Gives words imported before the dictionary had example sentences their examples.
+/// Once per examples version: looks up example sentences again for saved words, so they fit the
+/// meaning shown, and corrects words listed in the wrong form ("harry" for "harried").
 @MainActor
 enum ExampleBackfill {
     static func run() async {
         let context = AppData.container.mainContext
-        let descriptor = FetchDescriptor<VocabItem>(predicate: #Predicate { $0.examplesVersion < 1 })
+        let current = VocabItem.currentExamplesVersion
+        let descriptor = FetchDescriptor<VocabItem>(predicate: #Predicate { $0.examplesVersion < current })
         guard let items = try? context.fetch(descriptor), !items.isEmpty else { return }
-        let terms = Array(Set(items.map(\.term)))
-        guard let found = try? await SourceImporter.shared.examples(for: terms) else { return }
-        for item in items { item.setDictExamples(found[item.term] ?? []) }
+        let saved = items.map {
+            SourceImporter.SavedWord(term: $0.term, isExpression: $0.isExpression, phonetic: $0.phonetic,
+                                     zh: $0.zh, example: $0.example)
+        }
+        guard let repairs = try? await SourceImporter.shared.repairs(for: saved) else { return }
+        for (item, repair) in zip(items, repairs) where !item.isDeleted {
+            if repair.term != item.term {
+                item.term = repair.term
+                item.phonetic = repair.phonetic
+                item.spellWordsJoined = repair.term
+            }
+            item.setDictExamples(repair.examples)
+        }
         try? context.save()
     }
 }

@@ -17,6 +17,8 @@ Tables:
                                          multi-word expressions; freq = Tatoeba sentences using it,
                                          literal = 1 when its meaning is just its words' meanings
   examples(term, n, en, zh)              up to 3 dictionary example sentences per word or phrase
+  adjectives(form, phonetic, zh)         -ed/-ing forms that are adjectives of their own (harried, compelling)
+  names(form)                            words that, with a capital, are usually a name (Harry, Mark)
 """
 import csv
 import heapq
@@ -196,9 +198,22 @@ def rank_of(row) -> int:
     return min(ranks) if ranks else 0
 
 
+# Characters too common to show that a translation uses a word's meaning.
+COMMON_ZH = set("的地得了着过是在有不使人们这那他她它我你一个上下中大小与和或及其被把对于为以之等某物事者性化可能会到出来去用作成")
+
+
+def zh_key(zh: str) -> set:
+    """The telling characters of a Chinese meaning: "n. 边缘，刀刃" -> {边 缘 刀 刃}."""
+    zh = re.sub(r"[（(].*?[)）]", "", zh)
+    return {c for c in zh if "\u4e00" <= c <= "\u9fff"} - COMMON_ZH
+
+
 # ---------------------------------------------------------------- Tatoeba scan (worker side)
 
-G = {}  # filled before the pool forks: forms, phrases_by_first, zh_ids
+# Filled before the pool forks: forms, phrases_by_first, zh_of, keys (zh_key per term), adjectives
+G = {}
+BEFORE_ADJ = {"a", "an", "the", "very", "so", "too", "quite", "rather", "more", "most", "really", "extremely",
+              "my", "your", "his", "her", "its", "our", "their", "some", "this", "that", "these", "those"}
 
 
 def lemma(w: str) -> str:
@@ -266,6 +281,20 @@ def score(toks, has_zh: bool) -> int:
     return s
 
 
+def fit(term, zh) -> int:
+    """Raises sentences whose translation shows the term's listed meaning, lowers the others."""
+    key = G["keys"].get(term)
+    if not zh or not key:
+        return 0
+    return 20 if not key.isdisjoint(zh) else -40
+
+
+def is_adjective_use(toks, i) -> bool:
+    """"a harried mom", "she looked very harried" — not "harried by mosquitoes"."""
+    after = toks[i + 1][1] if i + 1 < len(toks) and not toks[i + 1][3] else ""
+    return i > 0 and not toks[i][3] and toks[i - 1][1] in BEFORE_ADJ and after not in ("by", "of", "to", "the", "a")
+
+
 def push(best, term, sc, sid):
     heap = best[term]
     item = (sc, sid)
@@ -276,22 +305,35 @@ def push(best, term, sc, sid):
 
 
 def scan(chunk):
-    """Per term: best (score, id) sentences. Also counts lower-case word use and phrase use."""
-    best = defaultdict(list)
-    word_use, phrase_use = Counter(), Counter()
-    zh_ids = G["zh_ids"]
+    """Per term: best (score, id) sentences. Sentences where the word only appears with a capital
+    at the start are kept apart, per form ("Harry"), until it's known whether that form is a name.
+    Also counts word use, phrase use, and each form's use with and without a capital mid-sentence."""
+    best, starts = defaultdict(list), defaultdict(list)
+    word_use, phrase_use, low_use, cap_use = Counter(), Counter(), Counter(), Counter()
+    zh_of, adjectives = G["zh_of"], G["adjectives"]
     for sid, text in chunk:
         toks = tokenize(text)
         if not 4 <= len(toks) <= 20 or "Tatoeba" in text:
             continue
-        sc = score(toks, sid in zh_ids)
+        zh = zh_of.get(sid, "")
+        sc = score(toks, bool(zh))
         seen = set()
         for i, t in enumerate(toks):
-            if i > 0 and t[0][0].islower():
-                word_use[t[2]] += 1
-            if t[2] not in seen and (i == 0 or t[0][0].islower()):  # not "the Bran Castle"
-                seen.add(t[2])
-                push(best, t[2], sc, sid)
+            lower = t[0][0].islower()
+            if i > 0:
+                if lower:
+                    word_use[t[2]] += 1
+                    low_use[t[1]] += 1
+                else:
+                    cap_use[t[1]] += 1  # "the Bran Castle"
+            # "a harrowing experience" is an example of "harrowing", not of "harrow".
+            term = t[1] if lower and t[1] in adjectives and is_adjective_use(toks, i) else t[2]
+            if lower and term not in seen:
+                seen.add(term)
+                push(best, term, sc + fit(term, zh), sid)
+        if toks[0][0][0].isupper() and toks[0][2] not in seen:
+            seen.add(toks[0][2])
+            push(starts, (toks[0][2], toks[0][1]), sc + fit(toks[0][2], zh), sid)
         present = {t[1] for t in toks} | {t[2] for t in toks}
         for i, t in enumerate(toks):
             if i > 0 and not t[0][0].islower():
@@ -303,8 +345,8 @@ def scan(chunk):
                     if match(pat, 1, toks, i + 1, False) is not None:
                         seen.add(phrase)
                         phrase_use[phrase] += 1
-                        push(best, phrase, sc, sid)
-    return dict(best), word_use, phrase_use
+                        push(best, phrase, sc + fit(phrase, zh), sid)
+    return dict(best), dict(starts), word_use, phrase_use, low_use, cap_use
 
 
 # ---------------------------------------------------------------- build
@@ -334,6 +376,21 @@ def main(src: str, tatoeba: str, dst: str) -> None:
             lemma_rows[w] = r
         else:
             extra_rows[w] = r  # admitted later if Tatoeba shows the word in real use
+
+    # "-ed"/"-ing" forms that are adjectives with a meaning of their own.
+    adjectives = {}
+    for r in rows:
+        w = r["word"]
+        if w not in all_forms or not w.endswith(("ed", "ing", "en")):
+            continue
+        lines = [l.strip() for l in r["translation"].replace("\\n", "\n").split("\n") if l.strip()]
+        if not lines or not lines[0].startswith("a. "):
+            continue
+        if not (r["collins"] or r["tag"].strip() or 0 < rank_of(r) <= 25000):
+            continue
+        zh = clean_zh("\n".join(l for l in lines if l.startswith("a. ")))
+        if zh:
+            adjectives[w] = (w, r["phonetic"].strip(), zh)
 
     # Phrase candidates (base filters only; usage-based ones come after the scan).
     candidates, literal_of = {}, {}
@@ -413,7 +470,7 @@ def main(src: str, tatoeba: str, dst: str) -> None:
                 trad = sum(c in TRAD for c in zh)
                 if old is None or trad < old[0] or (trad == old[0] and len(zh) < len(old[1])):
                     zh_of[a] = (trad, zh)
-    zh_of = {k: v[1] for k, v in zh_of.items()}
+    zh_of = dict(zip(zh_of, to_simplified([v[1] for v in zh_of.values()])))
     print(f"tatoeba: {len(eng)} english sentences, {len(zh_of)} with chinese", flush=True)
 
     by_first = defaultdict(list)
@@ -423,17 +480,40 @@ def main(src: str, tatoeba: str, dst: str) -> None:
         by_first[first].append((w, pat, literals))
     for lst in by_first.values():
         lst.sort(key=lambda x: -len(x[1]))
-    G.update(forms=all_forms, phrases_by_first=dict(by_first), zh_ids=set(zh_of))
+    keys = {w: zh_key(clean_zh(r["translation"])) for w, r in list(lemma_rows.items()) + list(extra_rows.items())}
+    keys.update((w, zh_key(e[2])) for w, e in candidates.items())
+    keys.update((w, zh_key(e[2])) for w, e in adjectives.items())
+    G.update(forms=all_forms, phrases_by_first=dict(by_first), zh_of=zh_of, keys=keys, adjectives=adjectives)
 
     chunks = [eng[i:i + 20000] for i in range(0, len(eng), 20000)]
-    best, word_use, phrase_use = defaultdict(list), Counter(), Counter()
+    best, starts, word_use, phrase_use = defaultdict(list), defaultdict(list), Counter(), Counter()
+    low_use, cap_use = Counter(), Counter()
     with mp.get_context("fork").Pool() as pool:
-        for b, wu, pu in pool.imap_unordered(scan, chunks):
+        for b, st, wu, pu, lu, cu in pool.imap_unordered(scan, chunks):
             word_use.update(wu)
             phrase_use.update(pu)
-            for term, heap in b.items():
-                for sc, sid in heap:
-                    push(best, term, sc, sid)
+            low_use.update(lu)
+            cap_use.update(cu)
+            for into, part in ((best, b), (starts, st)):
+                for term, heap in part.items():
+                    for sc, sid in heap:
+                        push(into, term, sc, sid)
+
+    # "Harry had to back out" is no example of "harry". A sentence that only has the word with a
+    # capital at the start counts when that form is normally written without one.
+    names = {f for f, n in cap_use.items() if n >= 2 and n * 4 > low_use[f]}
+    unsure = Counter()
+    for (term, form), heap in starts.items():
+        if form in names or (cap_use[form] and not low_use[form]):
+            unsure["name"] += 1
+            continue
+        if not low_use[form] and not word_use[term] and not any(
+                zh_of.get(sid) and not keys.get(term, set()).isdisjoint(zh_of[sid]) for _, sid in heap):
+            unsure["never seen in lower case"] += 1
+            continue
+        for sc, sid in heap:
+            push(best, term, sc, sid)
+    print("sentence starts left out:", dict(unsure), flush=True)
     text_of = dict(eng)
 
     # Words: ECDICT's ranked/tagged words, plus unranked ones Tatoeba uses (lower-case) 3+ times.
@@ -460,12 +540,9 @@ def main(src: str, tatoeba: str, dst: str) -> None:
         phrases[w] = entry + (phrase_use[w], int(literal_of[w]))
 
     examples = []
-    for term in list(words) + list(phrases):
+    for term in list(words) + [a for a in adjectives if a not in words] + list(phrases):
         for n, (_, sid) in enumerate(sorted(best.get(term, ()), reverse=True)):
             examples.append((term, n, text_of[sid], zh_of.get(sid, "")))
-    with_zh = [i for i, e in enumerate(examples) if e[3]]
-    for i, zh in zip(with_zh, to_simplified([examples[i][3] for i in with_zh])):
-        examples[i] = examples[i][:3] + (zh,)
 
     if os.path.exists(dst):
         os.remove(dst)
@@ -479,6 +556,8 @@ def main(src: str, tatoeba: str, dst: str) -> None:
         CREATE INDEX phrases_first ON phrases(first);
         CREATE TABLE examples(term TEXT NOT NULL, n INTEGER NOT NULL, en TEXT NOT NULL, zh TEXT NOT NULL,
                               PRIMARY KEY(term, n)) WITHOUT ROWID;
+        CREATE TABLE adjectives(form TEXT PRIMARY KEY, phonetic TEXT, zh TEXT NOT NULL) WITHOUT ROWID;
+        CREATE TABLE names(form TEXT PRIMARY KEY) WITHOUT ROWID;
         CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
         """
     )
@@ -486,16 +565,18 @@ def main(src: str, tatoeba: str, dst: str) -> None:
     db.executemany("INSERT INTO forms VALUES (?,?)", forms.items())
     db.executemany("INSERT INTO phrases VALUES (?,?,?,?,?,?)", phrases.values())
     db.executemany("INSERT INTO examples VALUES (?,?,?,?)", examples)
+    db.executemany("INSERT INTO adjectives VALUES (?,?,?)", adjectives.values())
+    db.executemany("INSERT INTO names VALUES (?)", [(f,) for f in sorted(names) if f in words or f in forms])
     db.executemany("INSERT INTO meta VALUES (?,?)", [
         ("source", "ECDICT by skywind3000, MIT License, https://github.com/skywind3000/ECDICT"),
         ("examples", "Example sentences from Tatoeba (https://tatoeba.org), CC BY 2.0 FR"),
-        ("version", "2"),
+        ("version", "3"),
     ])
     db.commit()
     db.execute("VACUUM")
     db.close()
     with_ex = len({e[0] for e in examples})
-    print(f"words={len(words)} forms={len(forms)} phrases={len(phrases)} "
+    print(f"words={len(words)} forms={len(forms)} phrases={len(phrases)} adjectives={len(adjectives)} "
           f"terms_with_examples={with_ex} examples={len(examples)} size={os.path.getsize(dst)/1e6:.1f} MB")
 
 

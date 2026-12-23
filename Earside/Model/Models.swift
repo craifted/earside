@@ -79,7 +79,8 @@ final class VocabItem {
     var starredAt: Date?
     /// Example sentences from the dictionary, as JSON ([DictExample]); empty when it has none.
     var dictExamplesJSON: String = ""
-    /// 1 once dictionary examples were looked up. Words imported before they existed get them at launch.
+    /// `currentExamplesVersion` once dictionary examples were looked up by today's rules; older ones
+    /// are looked up again at launch.
     var examplesVersion: Int = 0
     var createdAt: Date = Date()
     var source: Source?
@@ -103,6 +104,9 @@ final class VocabItem {
 }
 
 extension VocabItem {
+    /// 2: sentences fit the meaning shown, and names don't count as examples.
+    static let currentExamplesVersion = 2
+
     var dictExamples: [DictExample] {
         guard let data = dictExamplesJSON.data(using: .utf8), !dictExamplesJSON.isEmpty else { return [] }
         return (try? JSONDecoder().decode([DictExample].self, from: data)) ?? []
@@ -110,7 +114,7 @@ extension VocabItem {
 
     func setDictExamples(_ list: [DictExample]) {
         dictExamplesJSON = list.isEmpty ? "" : (try? String(data: JSONEncoder().encode(list), encoding: .utf8)) ?? ""
-        examplesVersion = 1
+        examplesVersion = Self.currentExamplesVersion
     }
 
     /// The example read next: a dictionary sentence, a different one each time the word comes

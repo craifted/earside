@@ -19,7 +19,8 @@ public enum AIPicker {
             a text they chose. Pick what is worth learning from this text:
             - words: up to \(maxWords) single words this learner probably does NOT know yet but will meet again. \
             Skip names, places, brands, very common words, and rare jargon that isn't central to the text. \
-            Give each in dictionary form ("mitigate", not "mitigated").
+            Give each in dictionary form ("mitigate", not "mitigated"), but keep an -ed or -ing word used as an \
+            adjective as it is ("harried", "compelling").
             - expressions: up to \(maxExpressions) phrasal verbs, idioms and fixed phrases whose meaning is not obvious \
             from easy words, or that use a word above this level ("figure out" only if this learner is likely not to \
             know it; never literal combinations like "make a choice"). Give each in dictionary form, using sth/sb for \
@@ -54,6 +55,15 @@ extension VocabExtractor {
         return word.count > 5 ? String(word.prefix(word.count - 2)) : word
     }
 
+    /// Whether the sentence uses a term's main word, in any form ("edging" for "edge").
+    func uses(_ term: String, _ sentence: String) -> Bool {
+        let words = term.lowercased().split(separator: " ").map(String.init)
+        let content = words.filter { !Self.functionWords.contains($0) && !Self.objectSlots.contains($0) && !Self.possessiveSlots.contains($0) }
+        guard let main = content.max(by: { $0.count < $1.count }) ?? words.first else { return false }
+        let base = dictionary.lemma(of: main)
+        return tokenize(sentence).contains { $0.lower == main || $0.lemma == base }
+    }
+
     /// Turns AI picks into list items: phonetics, spelling and example sentences come from the
     /// dictionary; the meaning is the AI's, as used in this text. Kept in the order they appear.
     public func items(from picks: [AIPick], text: String, level: VocabLevel) -> [ExtractedItem] {
@@ -73,34 +83,45 @@ extension VocabExtractor {
             } else {
                 let lower = term.lowercased()
                 let base = dictionary.lemma(of: lower)
-                if let entry = dictionary.entry(for: base) ?? dictionary.entry(for: lower) {
+                if base != lower, Self.isParticiple(lower), SenseMatch.isAdjective(pick.zh) {
+                    term = lower   // "harried" 焦头烂额的 is not "harry"
+                    phonetic = dictionary.adjective(lower)?.phonetic ?? ""
+                    rank = dictionary.entry(for: base)?.rank ?? 0
+                } else if let entry = dictionary.entry(for: base) ?? dictionary.entry(for: lower) {
                     term = entry.word
                     phonetic = entry.phonetic
                     rank = entry.rank
                 } else {
                     term = lower
                 }
-                spell = [term]
             }
-            guard seen.insert(term).inserted else { continue }
             // Use the AI's quote when it is really in the text; otherwise the text's own sentence
             // with the word in it, so the example and the order are always right.
             let quote = Self.normalize(pick.sentence)
             var sentence = quote
             var position: Range<String.Index>?
-            if !quote.isEmpty, let full = sentences.first(where: { $0.contains(quote.prefix(40)) }) {
+            if !quote.isEmpty, let full = sentences.first(where: { $0.contains(quote.prefix(40)) && uses(term, $0) }) {
                 if full.count <= 220 { sentence = full }   // a part of a sentence becomes the whole one
                 position = normalized.range(of: String(full.prefix(40)))
             }
             if position == nil {
                 let probe = Self.probe(for: expression ? term : pick.term, original: pick.term)
-                if let found = sentences.first(where: { $0.range(of: probe, options: .caseInsensitive) != nil }) {
+                if let found = sentences.first(where: { uses(term, $0) })
+                    ?? sentences.first(where: { $0.range(of: probe, options: .caseInsensitive) != nil }) {
                     sentence = found
                     position = normalized.range(of: String(found.prefix(40)))
                 }
             }
+            if !expression {
+                if let form = adjectiveForm(of: term, meaning: pick.zh, in: sentence) {
+                    term = form
+                    phonetic = dictionary.adjective(form)?.phonetic ?? ""
+                }
+                spell = [term]
+            }
+            guard seen.insert(term).inserted else { continue }
             let item = ExtractedItem(term: term, isExpression: expression, phonetic: phonetic, zh: pick.zh,
-                                     example: sentence, dictExamples: dictionary.examples(for: term),
+                                     example: sentence, dictExamples: dictionary.examples(for: term, meaning: pick.zh),
                                      spellWords: spell, rank: rank, count: 1)
             placed.append((position.map { normalized.distance(from: normalized.startIndex, to: $0.lowerBound) }
                            ?? Int.max - picks.count + index, item))
